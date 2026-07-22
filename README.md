@@ -1,6 +1,10 @@
 # Tactical Route Harness
 
-Tactical Route Harness is a deterministic Python/Pygame agent harness for generating, navigating, and evaluating small tactical 2D environments from bounded natural-language prompts. Each validated scene presents a meaningful tradeoff between a short exposed route and a longer safer route, requires a keycard before extraction, and can be solved by three inspectable agent strategies. The same simulation runs graphically, headlessly, or across reproducible multi-seed batches with CSV and JSON output.
+Tactical Route Harness is a deterministic Python/Pygame autonomous planning simulator that generates, navigates, and evaluates tactical environments from bounded natural-language prompts.
+
+The system supports six deterministic environment families—Warehouse, Office, Laboratory, Research Facility, Training Facility, and Bunker—while preserving identical planning logic, reproducible generation, and deterministic evaluation.
+
+Each validated scene presents a meaningful tradeoff between a short exposed route and a longer safer route, requires collecting a keycard before extraction, and can be solved by three inspectable planning strategies. The same simulation runs graphically, headlessly, or across reproducible multi-seed batch evaluations with CSV and JSON exports.
 
 No network connection, API key, hosted model, or hidden randomness is required.
 
@@ -41,6 +45,7 @@ Evaluates all three agents over seeds `0` through `24` for five prompt families 
 - Stable per-run CSV and structured JSON exports.
 - Failure isolation: one failed experiment does not abort the batch.
 - Automated coverage for generation, perception, planning, simulation, prompting, tactical reasoning, evaluation, and exports.
+
 
 ## Architecture
 
