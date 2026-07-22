@@ -6,11 +6,12 @@ import argparse
 import logging
 from collections.abc import Sequence
 
-from src.agents import RiskAwareAgent, ShortestPathAgent
+from src.agents import RiskAwareAgent, ShortestPathAgent, TacticalAgent
 from src.config import SceneConfig
 from src.errors import TacticalRouteError
 from src.generation import generate_scene, validate_scene
 from src.models.results import RunResult
+from src.models.tactical import TacticalDecision
 from src.prompting import PromptCompilationResult, compile_scene_prompt
 from src.simulation import SimulationEngine
 
@@ -42,9 +43,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--agent",
-        choices=("shortest", "risk"),
+        choices=("shortest", "risk", "tactical"),
         default="risk",
-        help="route planner to execute (default: risk)",
+        help=(
+            "route planner: raw distance, risk-weighted A*, or explicit "
+            "two-route tactical scoring (default: risk)"
+        ),
     )
     parser.add_argument(
         "--headless", action="store_true", help="run once without opening Pygame"
@@ -83,7 +87,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             scene = generate_scene(config)
             planner = _planner(args.agent)
             result = SimulationEngine(scene).run(planner)
-            _print_summary(result, prompt_result)
+            tactical_decision = (
+                planner.last_decision if isinstance(planner, TacticalAgent) else None
+            )
+            _print_summary(result, prompt_result, tactical_decision)
             if args.debug:
                 report = validate_scene(scene)
                 logging.debug("validation=%s", report.summary())
@@ -114,11 +121,15 @@ def _planner(agent_type: str):
         return ShortestPathAgent()
     if agent_type == "risk":
         return RiskAwareAgent()
+    if agent_type == "tactical":
+        return TacticalAgent()
     raise ValueError(f"unsupported agent selection: {agent_type}")
 
 
 def _print_summary(
-    result: RunResult, prompt_result: PromptCompilationResult | None = None
+    result: RunResult,
+    prompt_result: PromptCompilationResult | None = None,
+    tactical_decision: TacticalDecision | None = None,
 ) -> None:
     print("Tactical Route Harness - Headless Result")
     print(f"  Scene: {result.scene_id}")
@@ -130,6 +141,29 @@ def _print_summary(
     print(f"  Detected: {result.detected}")
     print(f"  Locked-door attempts: {result.locked_door_attempts}")
     print(f"  Reward: {result.total_reward}")
+    if tactical_decision is not None:
+        short = tactical_decision.short_route_assessment
+        long = tactical_decision.long_route_assessment
+        selected = (
+            short if tactical_decision.selected_route == "short" else long
+        )
+        print("  Tactical analysis:")
+        print(f"    Selected route: {tactical_decision.selected_route}")
+        print(f"    Selected path length: {selected.path_length}")
+        print(
+            f"    Scores: short={short.tactical_score:.3f}, "
+            f"long={long.tactical_score:.3f}"
+        )
+        print(
+            f"    Exposed tiles: short={short.exposed_tile_count}, "
+            f"long={long.exposed_tile_count}"
+        )
+        print(
+            f"    Cumulative risk: short={short.cumulative_risk:.2f}, "
+            f"long={long.cumulative_risk:.2f}"
+        )
+        print(f"    Confidence margin: {tactical_decision.confidence_margin:.3f}")
+        print(f"    Explanation: {tactical_decision.explanation}")
     if prompt_result is not None:
         config = prompt_result.selected_config
         print("  Prompt configuration:")

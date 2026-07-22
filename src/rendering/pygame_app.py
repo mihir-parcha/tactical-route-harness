@@ -6,18 +6,20 @@ from dataclasses import replace
 
 import pygame
 
-from src.agents import RiskAwareAgent, ShortestPathAgent
+from src.agents import RiskAwareAgent, ShortestPathAgent, TacticalAgent
 from src.config import SceneConfig
 from src.errors import RenderingError
 from src.generation import generate_scene
 from src.rendering.hud import HudRenderer
 from src.rendering.renderer import TacticalRenderer
 from src.prompting import PromptCompilationResult
+from src.models.tactical import TacticalDecision
 from src.simulation import SimulationEngine, build_replay_frames
 
 
 class PygameReplayApp:
     HUD_WIDTH = 340
+    TACTICAL_HUD_WIDTH = 420
 
     def __init__(
         self,
@@ -33,6 +35,7 @@ class PygameReplayApp:
         self.playback_speed = playback_speed
         self.max_frames = max_frames
         self.prompt_result = prompt_result
+        self.tactical_decision: TacticalDecision | None = None
         self.scene = generate_scene(config)
         self.result = self._run_selected_agent()
         self.frames = build_replay_frames(self.scene, self.result)
@@ -48,10 +51,8 @@ class PygameReplayApp:
             pygame.init()
             if not pygame.font.get_init():
                 pygame.font.init()
-            map_width = self.config.map_width * self.config.tile_size
-            map_height = self.config.map_height * self.config.tile_size
-            screen_height = max(map_height, 680) if self.prompt_result else map_height
-            screen = pygame.display.set_mode((map_width + self.HUD_WIDTH, screen_height))
+            map_width, screen_height, hud_width = self._layout_dimensions()
+            screen = pygame.display.set_mode((map_width + hud_width, screen_height))
             pygame.display.set_caption("Tactical Route Harness")
         except pygame.error as exc:
             pygame.quit()
@@ -70,19 +71,24 @@ class PygameReplayApp:
                         running = False
                     elif event.type == pygame.KEYDOWN:
                         running = self._handle_key(event.key)
+                map_width, screen_height, hud_width = self._layout_dimensions()
+                desired_size = (map_width + hud_width, screen_height)
+                if screen.get_size() != desired_size:
+                    screen = pygame.display.set_mode(desired_size)
                 self._advance_playback(elapsed)
                 screen.fill((10, 13, 18))
                 frame = self.frames[self.frame_index]
                 renderer.draw(screen, self.scene, self.result, frame)
                 hud.draw(
                     screen,
-                    pygame.Rect(map_width, 0, self.HUD_WIDTH, screen_height),
+                    pygame.Rect(map_width, 0, hud_width, screen_height),
                     result=self.result,
                     frame=frame,
                     playing=self.playing,
                     help_visible=self.help_visible,
                     config=self.config,
                     prompt_result=self.prompt_result,
+                    tactical_decision=self.tactical_decision,
                 )
                 pygame.display.flip()
                 rendered_frames += 1
@@ -111,8 +117,12 @@ class PygameReplayApp:
         elif key == pygame.K_2:
             self.agent_type = "risk"
             self._reset_run()
+        elif key == pygame.K_3:
+            self.agent_type = "tactical"
+            self._reset_run()
         elif key == pygame.K_TAB:
-            self.agent_type = "risk" if self.agent_type == "shortest" else "shortest"
+            agents = ("shortest", "risk", "tactical")
+            self.agent_type = agents[(agents.index(self.agent_type) + 1) % len(agents)]
             self._reset_run()
         elif key == pygame.K_RETURN:
             self._reset_run()
@@ -135,8 +145,17 @@ class PygameReplayApp:
                 break
 
     def _run_selected_agent(self):
-        planner = ShortestPathAgent() if self.agent_type == "shortest" else RiskAwareAgent()
-        return SimulationEngine(self.scene).run(planner)
+        if self.agent_type == "shortest":
+            planner = ShortestPathAgent()
+        elif self.agent_type == "risk":
+            planner = RiskAwareAgent()
+        else:
+            planner = TacticalAgent()
+        result = SimulationEngine(self.scene).run(planner)
+        self.tactical_decision = (
+            planner.last_decision if isinstance(planner, TacticalAgent) else None
+        )
+        return result
 
     def _reset_run(self) -> None:
         self.result = self._run_selected_agent()
@@ -144,3 +163,12 @@ class PygameReplayApp:
         self.frame_index = 0
         self.playing = True
         self._playback_accumulator = 0.0
+
+    def _layout_dimensions(self) -> tuple[int, int, int]:
+        map_width = self.config.map_width * self.config.tile_size
+        map_height = self.config.map_height * self.config.tile_size
+        if self.agent_type == "tactical":
+            screen_height = max(map_height, 900 if self.prompt_result else 820)
+            return map_width, screen_height, self.TACTICAL_HUD_WIDTH
+        screen_height = max(map_height, 680) if self.prompt_result else map_height
+        return map_width, screen_height, self.HUD_WIDTH

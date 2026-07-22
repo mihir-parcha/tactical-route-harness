@@ -7,6 +7,7 @@ import pygame
 from src.config import SceneConfig
 from src.models.results import RunResult
 from src.prompting import PromptCompilationResult
+from src.models.tactical import TacticalDecision
 from src.simulation.replay import ReplayFrame
 
 
@@ -27,6 +28,7 @@ class HudRenderer:
         help_visible: bool,
         config: SceneConfig,
         prompt_result: PromptCompilationResult | None,
+        tactical_decision: TacticalDecision | None,
     ) -> None:
         pygame.draw.rect(surface, (18, 22, 29), rect)
         pygame.draw.line(surface, (74, 84, 99), rect.topleft, rect.bottomleft, 2)
@@ -70,6 +72,37 @@ class HudRenderer:
                 )
                 y += 19
 
+        if tactical_decision is not None:
+            short = tactical_decision.short_route_assessment
+            long = tactical_decision.long_route_assessment
+            y += 5
+            surface.blit(
+                self.body_font.render("Tactical Decision", True, (157, 205, 244)),
+                (x, y),
+            )
+            y += 23
+            tactical_lines = (
+                f"Selected: {tactical_decision.selected_route}",
+                f"Scores short/long: {short.tactical_score:.3f} / {long.tactical_score:.3f}",
+                f"Lengths short/long: {short.path_length} / {long.path_length}",
+                f"Exposure short/long: {short.exposed_tile_count} / {long.exposed_tile_count}",
+                f"Margin: {tactical_decision.confidence_margin:.3f}",
+            )
+            for text in tactical_lines:
+                surface.blit(
+                    self.small_font.render(text, True, (202, 211, 223)),
+                    (x, y),
+                )
+                y += 19
+            y = self._draw_wrapped(
+                surface,
+                tactical_decision.explanation,
+                x,
+                y + 2,
+                rect.width - 40,
+                max_lines=4,
+            )
+
         y += 8
         surface.blit(self.body_font.render("Current event", True, (167, 179, 195)), (x, y))
         y += 24
@@ -83,7 +116,7 @@ class HudRenderer:
                 "Space   play / pause",
                 "Right / N   next step",
                 "R   new seed",
-                "1 / 2   shortest / risk",
+                "1 / 2 / 3   shortest / risk / tactical",
                 "Tab   switch agent",
                 "Enter   rerun",
                 "H   hide help",
@@ -104,6 +137,7 @@ class HudRenderer:
         x: int,
         y: int,
         max_width: int,
+        max_lines: int = 3,
     ) -> int:
         words = text.split()
         lines: list[str] = []
@@ -117,7 +151,7 @@ class HudRenderer:
                 current = candidate
         if current:
             lines.append(current)
-        for line in lines[:3]:
+        for line in lines[:max_lines]:
             surface.blit(self.small_font.render(line, True, (216, 222, 230)), (x, y))
             y += 20
         return y
