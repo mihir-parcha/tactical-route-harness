@@ -1,4 +1,4 @@
-"""Bounded keyword compiler for Checkpoint 2A scene prompts."""
+"""Bounded local keyword compiler for deterministic scene prompts."""
 
 from __future__ import annotations
 

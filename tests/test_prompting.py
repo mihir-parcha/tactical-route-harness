@@ -1,4 +1,4 @@
-"""Focused Checkpoint 2A tests for offline prompt compilation and variation."""
+"""Focused tests for offline prompt compilation and variation."""
 
 import pytest
 
@@ -120,4 +120,3 @@ def test_prompt_generated_scenes_pass_all_validation(prompt: str) -> None:
     result = compile_scene_prompt(prompt)
     report = validate_scene(generate_scene(result.selected_config))
     assert report.is_valid, report.errors
-

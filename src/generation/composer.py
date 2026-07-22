@@ -98,7 +98,7 @@ def compose_scene(
 
 
 def _layout_choices(config: SceneConfig, rng: random.Random) -> tuple[int, int]:
-    """Select a bounded theme layout while preserving the Checkpoint 1 default."""
+    """Select a bounded theme layout while preserving the default orientation."""
 
     if config.theme in {"laboratory", "research facility"}:
         return -1, rng.choice((0, 2))

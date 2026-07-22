@@ -1,173 +1,395 @@
 # Tactical Route Harness
 
-Tactical Route Harness is a deterministic environment-generation and agent-evaluation harness. It builds a small tactical map with an explicit route-risk tradeoff, validates the map in code, runs an agent headlessly, and replays the completed trajectory in Pygame.
+Tactical Route Harness is a deterministic Python/Pygame agent harness for generating, navigating, and evaluating small tactical 2D environments from bounded natural-language prompts. Each validated scene presents a meaningful tradeoff between a short exposed route and a longer safer route, requires a keycard before extraction, and can be solved by three inspectable agent strategies. The same simulation runs graphically, headlessly, or across reproducible multi-seed batches with CSV and JSON output.
 
-Checkpoint 3 is complete. A deterministic local parser converts bounded prompt concepts into `SceneConfig`, a tactical agent compares both objective routes with explicit metrics, and the batch harness compares all three agents across seeds and prompt families. Results can be printed or exported to CSV and JSON. No network or API key is needed.
+No network connection, API key, hosted model, or hidden randomness is required.
 
-## What the scene guarantees
+## Demo
 
-Every accepted scene contains:
+Run these commands from the repository root after completing [Installation](#installation).
 
-- one spawn, fork, merge, locked extraction, keycard, and static guard;
-- exactly two internally disjoint fork-to-merge branches;
-- a short branch threatened by the guard's vision cone;
-- a longer branch with lower measured visibility risk and the keycard;
-- a valid spawn-to-keycard-to-extraction solution.
+```powershell
+python main.py --agent tactical --prompt "Generate a compact warehouse with a dangerous shortcut" --seed 42
+```
 
-The generator starts with an explicit semantic graph rather than placing random walls and hoping two routes appear. A controlled prefab composer maps graph nodes onto rooms and orthogonal corridors. A structured validator rejects invalid scenes and retries with a derived deterministic seed up to a bounded attempt limit.
+Opens the strongest graphical demo: a prompt-configured map, guard vision, replay path, objective state, route scores, and a concise tactical explanation.
+
+```powershell
+python main.py --headless --agent tactical --seed 42
+```
+
+Runs the same deterministic planning and simulation stack without initializing Pygame, then prints the selected route, measured tradeoff, terminal state, and reward.
+
+```powershell
+python main.py --batch --seeds 25 --prompt-set standard --output results/evaluation
+```
+
+Evaluates all three agents over seeds `0` through `24` for five prompt families (375 isolated runs), prints an aggregate comparison, and writes `results/evaluation.csv` and `results/evaluation.json`.
+
+## Key Features
+
+- Deterministic semantic-graph and tile-map generation with bounded validation retries.
+- Local natural-language prompt compilation into a typed `SceneConfig`.
+- Two internally disjoint tactical branches: short/exposed and long/safer.
+- Static guard vision with direction, range, and wall occlusion.
+- Keycard collection and a locked extraction objective.
+- Three strategies: shortest-path, risk-aware, and explicitly scored tactical.
+- Structured route assessments and concise fact-derived tactical explanations.
+- Pygame replay with prompt metadata, vision overlay, objective state, and controls.
+- Display-independent headless simulation.
+- Deterministic multi-seed and multi-prompt batch evaluation.
+- Stable per-run CSV and structured JSON exports.
+- Failure isolation: one failed experiment does not abort the batch.
+- Automated coverage for generation, perception, planning, simulation, prompting, tactical reasoning, evaluation, and exports.
 
 ## Architecture
 
-```text
-Local prompt (optional)
-    -> PromptCompilationResult
-    -> validated SceneConfig
-    -> semantic two-branch graph
-    -> prefab tile composition
-    -> ValidationReport
-    -> tile-level A* planner
-    -> deterministic SimulationEngine
-    -> RunResult + RewardBreakdown
-    -> single-run summary/Pygame replay or batch aggregation/export
+```mermaid
+flowchart LR
+    A["CLI: prompt, seed, agent"] --> B{"Single run or batch"}
+    B -->|"one specification"| C["Local prompt compiler"]
+    B -->|"prompt x seed x agent"| D["Batch evaluator"]
+    D --> C
+    C --> E["Validated SceneConfig"]
+    E --> F["Semantic graph + prefab composer"]
+    F --> G["Scene validator"]
+    G --> H["Immutable TacticalScene"]
+
+    H --> I["Shortest-path agent"]
+    H --> J["Risk-aware agent"]
+    H --> K["Tactical agent"]
+    I --> L["SimulationEngine"]
+    J --> L
+    K --> L
+
+    L --> M["RunResult"]
+    M --> N["Headless summary"]
+    M --> O["Replay frames + Pygame"]
+    M --> P["Aggregate metrics"]
+    P --> Q["CSV + JSON exports"]
 ```
 
-Important modules:
+The generated `TacticalScene` is the source of truth. Planning and simulation do not depend on Pygame, and the renderer never decides movement, detection, rewards, or success.
 
-- `src/config.py`: bounded, typed scene inputs.
-- `src/prompting/`: offline keyword parsing, defaults, warnings, and seed precedence.
-- `src/generation/`: semantic graph, prefabs, composition, retry loop, and validation.
-- `src/perception/vision.py`: discrete forward cone with Bresenham wall occlusion.
-- `src/planning/`: deterministic four-direction A* and risk costs.
-- `src/agents/`: shortest-path, risk-aware, and explicitly scored tactical planners.
-- `src/simulation/`: display-independent step rules, terminal conditions, rewards, and replay frames.
-- `src/evaluation/`: isolated batch runs, typed metrics, prompt suites, tables, and CSV/JSON export.
-- `src/rendering/`: Pygame map, trajectory, entities, HUD, and controls.
+| Component | Responsibility |
+| --- | --- |
+| `src/prompting` | Compiles supported prompt concepts, defaults, warnings, and seed precedence. |
+| `src/config.py` | Validates all bounded scene-generation inputs. |
+| `src/generation` | Builds the semantic two-branch graph, composes tiles, validates invariants, and retries deterministically. |
+| `src/perception` | Computes guard field of view and wall-blocked line of sight. |
+| `src/planning` | Supplies deterministic four-direction A* and risk cost functions. |
+| `src/agents` | Plans complete keycard-to-extraction routes with three strategies. |
+| `src/simulation` | Executes movement and objective rules and produces typed results/replay frames. |
+| `src/evaluation` | Expands batches, isolates failures, aggregates metrics, formats tables, and exports results. |
+| `src/rendering` | Draws the already-computed scene, replay, prompt metadata, and tactical explanation. |
 
-The immutable generated scene is the source of truth. Pygame never decides movement, detection, success, or reward.
+## Scene and Objective
 
-## Agents and outcomes
+Every accepted scene guarantees:
 
-All agents first plan to the required keycard and then to extraction:
+- exactly one spawn, keycard, locked extraction, and static guard;
+- one fork and merge connected by two internally disjoint branches;
+- a short branch that is measurably threatened by guard vision;
+- a longer branch with lower measured visibility exposure;
+- a keycard on the long branch;
+- a valid spawn-to-keycard-to-extraction solution.
 
-- `shortest` minimizes movement distance and ignores guard exposure. With seed 42 it takes the short route after collecting the card and is detected.
-- `risk` adds large visible-tile and smaller guard-proximity costs. With seed 42 it stays on the longer branch and avoids detection.
-- `tactical` independently assesses the complete short and long objective routes, selects the lower score, and reports the measured tradeoff. With seed 42 it selects the long route.
+All agents must collect the keycard before entering extraction. Movement is four-directional, guards are impassable, and walking into a wall or a locked extraction door cannot complete the objective.
 
-The tactical score is lower-is-better:
+Rewards are explicit: `+100` for extraction, `+15` for the keycard, `-40` for detection, `-1` per step, `-100` for mission failure, `-10` per locked-door attempt, and an additional `-20` for exceeding the step budget.
+
+## Agent Strategies
+
+### Shortest-path agent
+
+`shortest` uses uniform-cost A* and optimizes movement distance. It deliberately ignores visibility risk, making it a useful efficiency baseline. On seed 42 it takes 30 steps, is detected, and earns 45 reward.
+
+### Risk-aware agent
+
+`risk` uses risk-weighted A*: visible tiles receive a large cost and proximity to the guard receives a smaller cost. It can accept a longer path to reduce exposure. On seed 42 it takes 40 steps, avoids detection, and earns 75 reward.
+
+### Tactical agent
+
+`tactical` constructs and independently assesses two complete objective routes. Its typed assessments include path length, exposed tiles, exposure ratio, cumulative risk, closest guard distance, keycard complexity, estimated penalty/success, strengths, weaknesses, and final score.
+
+The lower score wins:
 
 ```text
-0.50 * normalized path length
-+ 0.28 * exposure ratio
-+ 0.15 * normalized cumulative risk
-+ 0.05 * guard proximity penalty
-+ 0.02 * keycard-detour complexity
+score =
+    0.50 * normalized path length
+  + 0.28 * exposure ratio
+  + 0.15 * normalized cumulative risk
+  + 0.05 * guard proximity penalty
+  + 0.02 * keycard detour penalty
 ```
 
-Cumulative risk is the exposed-tile count multiplied by the configured route risk. Exact score ties deterministically prefer the short route. The explanation is assembled from route length, exposure, cumulative risk, selected route, and confidence margin—not hidden reasoning.
+Weights are centralized in `TacticalWeights`. Cumulative risk is exposed-tile count multiplied by configured route risk. Exact score ties select the short route deterministically. The explanation is assembled from the measured route facts and confidence margin; it is not hidden chain-of-thought or free-form model output.
 
-Movement is four-directional. Guards are impassable, and the extraction door is impassable until the keycard is collected.
+## Prompt System
 
-The reward breakdown is explicit: `+100` successful extraction, `+15` keycard, `-40` detection, `-1` per step, `-100` failure, `-10` per locked-door attempt, and an additional `-20` for exceeding the step budget.
+Prompt interpretation is intentionally local, bounded, and inspectable. Matching is case-insensitive and recognizes:
 
-## Setup on Windows
+| Concept | Supported terms |
+| --- | --- |
+| Map size | `compact`, `small`, `medium`, `large` |
+| Theme | `warehouse`, `laboratory`, `lab`, `bunker`, `office`, `training facility`, `research facility` |
+| Difficulty | `easy`, `moderate`, `difficult`, `hard` |
+| Exposed shortcut | `dangerous shortcut`, `heavily guarded shortcut`, `highly exposed`, `exposed shortcut`, `risky short route` |
+| Safer branch | `safer keycard route`, `safer route`, `protected route`, `long safe route`, `cautious route` |
+| Seed | `seed 42`, `with seed 7`, `using seed 18`, and equivalent separators |
 
-Python 3.13.12 and the pinned dependencies in `requirements.txt` were used for verification.
+Missing or unrecognized concepts produce warnings and safe defaults: medium training facility, moderate difficulty, and seed 42. An explicit `--seed` always overrides a seed embedded in the prompt, and the headless summary reports that override.
+
+This is a deterministic scene compiler, not a general natural-language model.
+
+## Determinism
+
+The reproducibility contract is:
+
+1. The same prompt and effective seed compile to the same `SceneConfig`.
+2. The same configuration produces the same accepted tile map, entities, and guard state.
+3. The same scene and agent produce the same route decision, trajectory, objective outcome, and reward.
+4. The same batch arguments produce the same ordered raw records, aggregates, CSV, and JSON.
+
+Generation retries use a deterministic derived seed. A* neighbor order and tactical tie-breaking are fixed. Batch exports contain no timestamps, and no API call contributes nondeterministic data. Wall-clock execution timing exists only as single-run telemetry and is not part of deterministic batch records.
+
+## Installation
+
+Python 3.11 or newer is recommended; validation was performed with Python 3.13.12. Runtime and test dependencies are pinned in `requirements.txt`.
+
+### Windows PowerShell
 
 ```powershell
-py -3.13 -m venv .venv
+python -m venv .venv
 .\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-## Run
+### macOS or Linux
 
-Open the graphical replay:
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+All commands below assume the virtual environment is active and the current directory is the repository root (the directory containing `main.py`).
+
+## Usage
+
+### Graphical single run
 
 ```powershell
 python main.py
-python main.py --seed 42 --agent shortest
-python main.py --seed 42 --agent risk
-python main.py --seed 42 --agent tactical
-python main.py --prompt "Generate a compact warehouse with a dangerous shortcut" --seed 42
+python main.py --agent shortest --seed 42
+python main.py --agent risk --seed 42
+python main.py --agent tactical --seed 42
+python main.py --agent tactical --prompt "Generate a compact warehouse with a dangerous shortcut" --seed 42
 ```
 
-Run without a display:
+The default agent is `risk` and the default seed is `42`.
+
+Replay controls:
+
+| Key | Action |
+| --- | --- |
+| `Space` | Play or pause. |
+| `Right Arrow` / `N` | Advance one replay step. |
+| `R` | Regenerate with the next seed. |
+| `1`, `2`, `3` | Select shortest, risk-aware, or tactical. |
+| `Tab` | Cycle agents. |
+| `Enter` | Rerun the selected agent. |
+| `H` | Toggle help. |
+| `Escape` | Close the application. |
+
+### Headless single run
 
 ```powershell
 python main.py --headless --agent shortest --seed 42
 python main.py --headless --agent risk --seed 42
 python main.py --headless --agent tactical --seed 42
-python main.py --headless --agent tactical --prompt "Generate a compact warehouse with a dangerous shortcut" --seed 42
-python main.py --headless --prompt "Create a difficult bunker with a heavily guarded shortcut" --seed 7
-python main.py --headless --prompt "Create a medium laboratory with seed 18"
-python main.py --help
+python main.py --headless --agent tactical --prompt "Generate a compact warehouse with a dangerous shortcut and a safer keycard route" --seed 42
 ```
 
-Run comparative batches (batch mode is always headless):
+Headless mode uses the same generator, planners, and simulation rules as graphical mode; it only skips display initialization.
+
+### Batch evaluation
 
 ```powershell
 python main.py --batch --seeds 25
 python main.py --batch --seeds 50 --agents shortest risk tactical
 python main.py --batch --seeds 25 --prompt "Generate a compact warehouse with a dangerous shortcut"
 python main.py --batch --seeds 5 --prompt-set standard
-python main.py --batch --seeds 5 --prompt-set standard --output results/checkpoint3
+python main.py --batch --seeds 5 --prompt-set standard --output results/evaluation
 ```
 
-`--seeds N` evaluates seeds `0` through `N-1`. With no `--agents`, all three agents run. With no prompt option, the default scene configuration is used. `--output PATH` creates `PATH.csv` with one stable row per run and `PATH.json` with configuration, totals, raw runs, agent aggregates, and prompt aggregates.
+Use `python main.py --help` for the complete CLI. Batch mode is always headless. `--seed`/`--agent` are single-run options; `--seeds`/`--agents` are their batch counterparts, and invalid combinations fail with a clear parser error.
 
-CSV columns are stable and ordered: `seed`, `agent_name`, `prompt`, `theme`, `difficulty`, `map_width`, `map_height`, `selected_route`, `success`, `detected`, `steps`, `reward`, `terminal_reason`, `path_length`, `exposed_tile_count`, `cumulative_risk`, `tactical_short_score`, `tactical_long_score`, `tactical_confidence_margin`, `defaults_used`, `warning_count`, `error_type`, and `error`. Non-applicable values are empty in CSV and `null` in JSON.
+## Batch Evaluation Methodology
 
-The built-in `standard` prompt set is centralized in `src/evaluation/prompts.py`:
+`--seeds N` evaluates seeds `0` through `N-1`. With no `--agents`, the order is `shortest`, `risk`, `tactical`. A supplied `--prompt` is compiled separately for every seed; `--prompt-set standard` expands to five centralized prompt families. Each prompt/seed/agent combination receives a fresh scene and planner instance.
 
-1. `Generate a compact warehouse with a dangerous shortcut and a safer keycard route`
-2. `Create a difficult bunker with a heavily guarded shortcut`
-3. `Create an easy office with a risky short route`
-4. `Generate a large research facility with a protected route`
-5. `Create a medium laboratory`
+Each experiment records configuration metadata, outcome, detection, steps, reward, terminal reason, path/exposure metrics, route classification, prompt warnings, and any exception. Tactical score fields are populated only for `tactical`; they are empty in CSV and `null` in JSON for other agents.
 
-Batch rates use explicit denominators:
+Metrics use explicit denominators:
 
-- success rate: successful missions divided by every scheduled run, including execution exceptions;
-- detection rate: detected runs divided by completed executions;
-- route-selection rates: each route count divided by completed executions with a classified route;
-- averages and reward ranges: completed executions with a non-null value.
+- **Success rate:** successful missions / all scheduled runs, including execution exceptions.
+- **Detection rate:** detected runs / completed executions.
+- **Short/long selection rate:** selections / completed executions with a classified route.
+- **Averages and reward range:** completed executions with an applicable non-null value.
+- **Execution failures:** exceptions caught at the individual-run boundary.
 
-An exception in one prompt/seed/agent combination becomes an error row containing its type and message. Remaining combinations continue, and the batch command returns a nonzero status when execution exceptions occurred. Raw floating-point values retain their precision in exports; rounding is display-only.
+An execution exception records its seed, prompt, agent, exception type, and message; subsequent combinations still run. Terminal tables round only for readability. Raw CSV/JSON floating-point values retain useful precision.
 
-Headless mode prints the objective outcome, steps, keycard/detection state, locked-door attempts, and total reward. It exits `0` on success, `1` on a completed run failure, and `2` on a handled configuration/generation/rendering error.
+`--output PATH` creates `PATH.csv` and `PATH.json`. CSV contains one stable row per run. JSON contains the configuration summary, totals, raw runs, agent aggregates, and prompt aggregates. Parent directories are created automatically.
 
-## Replay controls
+The built-in standard prompt set covers:
 
-- `Space`: play or pause
-- `Right Arrow` or `N`: advance one step
-- `R`: regenerate with the next seed
-- `1`: shortest-path agent
-- `2`: risk-aware agent
-- `3`: tactical agent
-- `Tab`: switch agent
-- `Enter`: rerun the selected agent
-- `H`: toggle help
-- `Escape`: quit
+1. Compact warehouse with a dangerous shortcut and safer keycard route.
+2. Difficult bunker with a heavily guarded shortcut.
+3. Easy office with a risky short route.
+4. Large research facility with a protected route.
+5. Medium laboratory.
 
-## Tests
+### Example output
+
+```text
+Tactical Route Harness - Batch Evaluation
+Agent       Runs   Success  Detected  Avg Steps  Avg Reward    Short     Long  Errors
+-------------------------------------------------------------------------------------
+shortest       5    100.0%    100.0%       30.0        45.0   100.0%     0.0%       0
+risk           5    100.0%      0.0%       40.0        75.0     0.0%   100.0%       0
+tactical       5    100.0%      0.0%       40.0        75.0     0.0%   100.0%       0
+
+Seeds: 5
+Prompts: 1
+Agents: 3
+Total runs: 15
+Failed executions: 0
+```
+
+## Repository Structure
+
+```text
+.
+|-- main.py                 # Stable CLI entry point
+|-- requirements.txt        # Pinned runtime and test dependencies
+|-- pytest.ini              # Test discovery and src import configuration
+|-- src/
+|   |-- agents/             # Shortest, risk-aware, and tactical planners
+|   |-- evaluation/         # Batch runner, models, metrics, tables, exporters
+|   |-- generation/         # Semantic graph, prefab composition, validation
+|   |-- models/             # Immutable scene, entity, tactical, result types
+|   |-- perception/         # Guard field of view and line of sight
+|   |-- planning/           # A*, route analysis, risk costs
+|   |-- prompting/          # Local prompt-to-SceneConfig compiler
+|   |-- rendering/          # Pygame renderer, HUD, replay application
+|   `-- simulation/         # Environment state, execution engine, replay frames
+`-- tests/                  # Headless unit, integration, reliability, CLI tests
+```
+
+Generated batch files belong under `results/`, which is intentionally ignored by Git.
+
+## Testing
+
+Run the complete suite:
 
 ```powershell
 python -m pytest -q
 ```
 
-The suite is headless and covers prompt compilation and fallback behavior, configuration validation, deterministic generation, route structure, keycard reachability, guard cone direction and wall blocking, A*, locked doors, all three agent behaviors, tactical metrics and explanations, simulation failures, batch determinism and aggregation, failure isolation, CSV/JSON export, CLI behavior, replay state, and 25 generated seeds.
+Run the explicit generation reliability gate:
+
+```powershell
+python -m pytest -q tests/test_reliability.py
+```
+
+The current verified suite contains **95 passing tests**. Coverage includes:
+
+- the original 25-seed generation/validation reliability range;
+- prompt compilation, defaults, seed precedence, determinism, and validated prompt scenes;
+- tactical measurements, both route choices, deterministic ties, explanations, and successful simulation across representative seeds;
+- batch determinism, aggregation denominators, route rates, failure isolation, prompt-set expansion, CLI behavior, and byte-deterministic exports;
+- configuration, A*, vision direction/occlusion, locked objectives, rewards, replay state, and all three single-run modes.
+
+Tests are headless and do not require an active display.
+
+## Design Decisions
+
+- **Controlled procedural generation over unrestricted random dungeons.** A semantic two-branch graph and bounded prefab composer make tactical invariants testable and reviewer-visible.
+- **Local prompt compilation over mandatory APIs.** The demo works offline, has explicit fallback behavior, and is reproducible in CI.
+- **Typed structured reasoning over hidden chain-of-thought.** Route metrics and decisions are serializable facts; the human explanation is derived from those facts.
+- **Measured scoring over hard-coded route selection.** Central weights compare both complete routes, and tests demonstrate both long- and short-route outcomes.
+- **Display-independent simulation.** Pygame visualizes results but does not own game rules, enabling fast headless testing and evaluation.
+- **Sequential evaluation over premature parallelism.** The batch runner favors clear failure isolation, stable ordering, and deterministic exports at the current workload size.
 
 ## Limitations
 
-- Prompt interpretation is intentionally keyword-based; unrecognized language uses documented safe defaults.
-- Variation remains controlled through bounded sizes, route lengths, risks, vision ranges, theme orientation, and seeded guard placement rather than free-form dungeon generation.
-- There is one static guard; there is no combat, patrol AI, sound, physics, or probabilistic stealth.
-- Batch execution is intentionally sequential and in-memory; there is no multiprocessing, database, dashboard, or external model provider.
+- One static guard and one vision cone.
+- A controlled two-route topology rather than arbitrary maps.
+- Keyword-based prompt parsing rather than general language understanding.
+- Plans are computed before execution; there is no dynamic replanning.
+- No combat, weapons, health, sound, physics, or multiplayer.
+- Batch evaluation is sequential and held in memory.
+- Pygame visualization is functional and readable, not production-polished.
 
-## Two-minute demo
+## Future Extensions
 
-1. Run `python main.py --headless --agent shortest --seed 42` and note 30 steps, detection, and reward 45.
-2. Run `python main.py --headless --agent risk --seed 42` and note 40 steps, no detection, and reward 75.
-3. Run `python main.py --seed 42 --agent risk` and point out the two branches, keycard, locked door, guard cone, planned path, and HUD.
-4. Press `Tab` to replay the shortest baseline, then `R` to show deterministic seeded variation.
-5. Run `python -m pytest -q` to show the reliability gate.
+These are possible follow-on directions, not implemented features:
+
+- an optional LLM-backed scene compiler behind the existing typed configuration boundary;
+- moving or multiple guards;
+- dynamic replanning as perception changes;
+- richer validated environment templates;
+- parallel evaluation while preserving ordered deterministic output;
+- learned policies evaluated through the existing planner/simulation interface.
+
+## Troubleshooting
+
+### Virtual environment will not activate on Windows
+
+PowerShell execution policy may block `Activate.ps1`. Temporarily allow scripts for the current shell:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\.venv\Scripts\Activate.ps1
+```
+
+Alternatively, skip activation and invoke the environment directly:
+
+```powershell
+.\.venv\Scripts\python.exe main.py --help
+```
+
+### `ModuleNotFoundError: No module named 'src'`
+
+Run commands from the repository root, not from inside `src/` or `tests/`:
+
+```powershell
+cd path\to\tactical-route-harness
+python main.py --help
+python -m pytest -q
+```
+
+`src` is a package and `pytest.ini` adds the repository root to pytest's import path.
+
+### Pygame or another dependency is missing
+
+Confirm the intended environment is active, then reinstall the pinned dependencies:
+
+```powershell
+python -m pip install -r requirements.txt
+python -m pip check
+```
+
+For servers or CI without a display, use `--headless` or `--batch`; neither mode initializes Pygame's window.
+
+### The Pygame window appears paused or stays open
+
+Replay completion pauses on the final frame by design. Press `Enter` to rerun, `R` for the next seed, or `Escape` to close normally. The operating-system close button is also supported.
+
+### Batch exports are not where expected
+
+`--output` accepts a path prefix, not a directory-only destination. For example, `--output results/evaluation` writes `results/evaluation.csv` and `results/evaluation.json`. The parent directory is created automatically.

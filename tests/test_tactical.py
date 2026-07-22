@@ -1,4 +1,4 @@
-"""Focused Checkpoint 2B tests for inspectable tactical route selection."""
+"""Focused tests for inspectable tactical route selection."""
 
 from dataclasses import replace
 
@@ -173,4 +173,3 @@ def test_tactical_agent_reaches_terminal_success_across_seeds(seed: int) -> None
     result = SimulationEngine(_scene(seed)).run(TacticalAgent())
     assert result.success
     assert result.failure_reason is None
-

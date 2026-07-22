@@ -1,4 +1,4 @@
-"""Focused Checkpoint 3 tests for deterministic batch evaluation."""
+"""Focused tests for deterministic batch evaluation."""
 
 from __future__ import annotations
 

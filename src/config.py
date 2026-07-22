@@ -54,9 +54,9 @@ class SceneConfig:
             supported = ", ".join(sorted(SUPPORTED_DIFFICULTIES))
             raise ConfigurationError(f"difficulty must be one of: {supported}")
         if self.guard_count != 1:
-            raise ConfigurationError("Checkpoint 1 supports exactly one guard")
+            raise ConfigurationError("the harness supports exactly one guard")
         if not self.requires_keycard:
-            raise ConfigurationError("Checkpoint 1 requires a keycard")
+            raise ConfigurationError("the harness requires a keycard")
         if not 2 <= self.short_route_length <= 10:
             raise ConfigurationError("short_route_length must be between 2 and 10")
         if not 3 <= self.long_route_length <= 14:

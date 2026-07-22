@@ -1,8 +1,32 @@
+# Python environments and caches
 .venv/
 __pycache__/
+*.py[cod]
 .pytest_cache/
-*.pyc
-.env
-outputs/
-.DS_Store
+.coverage
+coverage.xml
+htmlcov/
 
+# Local configuration
+.env
+.env.*
+!.env.example
+
+# Generated evaluation, replay, and log artifacts
+results/
+outputs/
+*.log
+*.tmp
+
+# Build and packaging artifacts
+build/
+dist/
+*.egg-info/
+
+# IDE and operating-system metadata
+.idea/
+.vscode/
+*.code-workspace
+.DS_Store
+Thumbs.db
+Desktop.ini
