@@ -19,12 +19,64 @@ _SIZE_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("large", (r"\blarge\b",)),
 )
 _THEME_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("research facility", (r"\bresearch\s+facility\b",)),
-    ("training facility", (r"\btraining\s+facility\b",)),
-    ("warehouse", (r"\bwarehouse\b",)),
-    ("laboratory", (r"\blaboratory\b", r"\blab\b")),
-    ("bunker", (r"\bbunker\b",)),
-    ("office", (r"\boffice\b",)),
+    (
+        "research facility",
+        (
+            r"\bresearch\s+facility\b",
+            r"\bdata\s+center\b",
+            r"\bai\s+lab\b",
+            r"\btech\s+campus\b",
+            r"\bsecure\s+facility\b",
+        ),
+    ),
+    (
+        "training facility",
+        (
+            r"\btraining\s+facility\b",
+            r"\bobstacle\s+course\b",
+            r"\bdrill\s+ground\b",
+            r"\bcombat\s+range\b",
+        ),
+    ),
+    (
+        "warehouse",
+        (
+            r"\bwarehouse\b",
+            r"\bfactory\b",
+            r"\bdistribution\s+center\b",
+            r"\bstorage\s+depot\b",
+        ),
+    ),
+    (
+        "laboratory",
+        (
+            r"\blaboratory\b",
+            r"\bhospital\b",
+            r"\bmedical\s+center\b",
+            r"\bclinic\b",
+            r"\bbiotech\s+lab\b",
+            r"\blab\b",
+        ),
+    ),
+    (
+        "bunker",
+        (
+            r"\bbunker\b",
+            r"\bmilitary\s+base\b",
+            r"\bfallout\s+shelter\b",
+            r"\bcommand\s+center\b",
+            r"\bunderground\s+base\b",
+        ),
+    ),
+    (
+        "office",
+        (
+            r"\boffice\b",
+            r"\bcorporate\s+hq\b",
+            r"\bbusiness\s+office\b",
+            r"\bworkspace\b",
+        ),
+    ),
 )
 _DIFFICULTY_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("easy", (r"\beasy\b",)),

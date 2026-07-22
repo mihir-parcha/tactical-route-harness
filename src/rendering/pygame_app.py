@@ -10,16 +10,24 @@ from src.agents import RiskAwareAgent, ShortestPathAgent, TacticalAgent
 from src.config import SceneConfig
 from src.errors import RenderingError
 from src.generation import generate_scene
+from src.rendering.environment_style import resolve_environment_style
 from src.rendering.hud import HudRenderer
 from src.rendering.renderer import TacticalRenderer
+from src.rendering import theme
 from src.prompting import PromptCompilationResult
 from src.models.tactical import TacticalDecision
 from src.simulation import SimulationEngine, build_replay_frames
 
 
 class PygameReplayApp:
-    HUD_WIDTH = 340
-    TACTICAL_HUD_WIDTH = 420
+    _PRESENTATION_PHASES = (
+        ("route_a", 1.15),
+        ("pause_a", 0.65),
+        ("route_b", 1.15),
+        ("pause_b", 0.65),
+        ("selected", 1.10),
+    )
+    _PRESENTATION_DURATION = sum(duration for _, duration in _PRESENTATION_PHASES)
 
     def __init__(
         self,
@@ -43,6 +51,7 @@ class PygameReplayApp:
         self.playing = True
         self.help_visible = True
         self._playback_accumulator = 0.0
+        self._presentation_elapsed = 0.0
 
     def run(self) -> None:
         """Open the window and replay until Escape or the window close button."""
@@ -51,15 +60,17 @@ class PygameReplayApp:
             pygame.init()
             if not pygame.font.get_init():
                 pygame.font.init()
-            map_width, screen_height, hud_width = self._layout_dimensions()
-            screen = pygame.display.set_mode((map_width + hud_width, screen_height))
-            pygame.display.set_caption("Tactical Route Harness")
+            left_width, screen_height, hud_width = self._layout_dimensions()
+            screen = pygame.display.set_mode((left_width + hud_width, screen_height))
+            pygame.display.set_caption(
+                "Tactical Route Harness | Autonomous Planning Console"
+            )
         except pygame.error as exc:
             pygame.quit()
             raise RenderingError(f"Pygame initialization failed: {exc}") from exc
 
         clock = pygame.time.Clock()
-        renderer = TacticalRenderer(self.config.tile_size)
+        renderer = TacticalRenderer(self._display_tile_size())
         hud = HudRenderer()
         running = True
         rendered_frames = 0
@@ -71,17 +82,46 @@ class PygameReplayApp:
                         running = False
                     elif event.type == pygame.KEYDOWN:
                         running = self._handle_key(event.key)
-                map_width, screen_height, hud_width = self._layout_dimensions()
-                desired_size = (map_width + hud_width, screen_height)
+                left_width, screen_height, hud_width = self._layout_dimensions()
+                desired_size = (left_width + hud_width, screen_height)
                 if screen.get_size() != desired_size:
                     screen = pygame.display.set_mode(desired_size)
-                self._advance_playback(elapsed)
-                screen.fill((10, 13, 18))
+                self._advance_presentation(elapsed)
+                presentation_phase, phase_progress = self._presentation_state()
+                if presentation_phase == "execution":
+                    self._advance_playback(elapsed)
+                environment_style = resolve_environment_style(
+                    self.config.theme,
+                    self.config.seed,
+                    self.prompt_result.original_prompt if self.prompt_result else None,
+                )
+                screen.fill(theme.BACKGROUND)
                 frame = self.frames[self.frame_index]
-                renderer.draw(screen, self.scene, self.result, frame)
+                left_rect = pygame.Rect(0, 0, left_width, screen_height)
+                map_rect = pygame.Rect(
+                    24,
+                    72,
+                    self.config.map_width * renderer.tile_size,
+                    self.config.map_height * renderer.tile_size,
+                )
+                renderer.draw(
+                    screen,
+                    map_rect,
+                    left_rect,
+                    self.scene,
+                    self.result,
+                    frame,
+                    tactical_decision=self.tactical_decision,
+                    presentation_phase=presentation_phase,
+                    phase_progress=phase_progress,
+                    playing=self.playing,
+                    playback_speed=self.playback_speed,
+                    help_visible=self.help_visible,
+                    environment_style=environment_style,
+                )
                 hud.draw(
                     screen,
-                    pygame.Rect(map_width, 0, hud_width, screen_height),
+                    pygame.Rect(left_width, 0, hud_width, screen_height),
                     result=self.result,
                     frame=frame,
                     playing=self.playing,
@@ -89,6 +129,9 @@ class PygameReplayApp:
                     config=self.config,
                     prompt_result=self.prompt_result,
                     tactical_decision=self.tactical_decision,
+                    presentation_phase=presentation_phase,
+                    phase_progress=phase_progress,
+                    environment_style=environment_style,
                 )
                 pygame.display.flip()
                 rendered_frames += 1
@@ -106,6 +149,7 @@ class PygameReplayApp:
             self.playing = not self.playing
         elif key in {pygame.K_RIGHT, pygame.K_n}:
             self.playing = False
+            self._presentation_elapsed = self._PRESENTATION_DURATION
             self.frame_index = min(self.frame_index + 1, len(self.frames) - 1)
         elif key == pygame.K_r:
             self.config = replace(self.config, seed=self.config.seed + 1)
@@ -163,12 +207,39 @@ class PygameReplayApp:
         self.frame_index = 0
         self.playing = True
         self._playback_accumulator = 0.0
+        self._presentation_elapsed = 0.0
 
     def _layout_dimensions(self) -> tuple[int, int, int]:
-        map_width = self.config.map_width * self.config.tile_size
-        map_height = self.config.map_height * self.config.tile_size
-        if self.agent_type == "tactical":
-            screen_height = max(map_height, 900 if self.prompt_result else 820)
-            return map_width, screen_height, self.TACTICAL_HUD_WIDTH
-        screen_height = max(map_height, 680) if self.prompt_result else map_height
-        return map_width, screen_height, self.HUD_WIDTH
+        tile_size = self._display_tile_size()
+        map_width = self.config.map_width * tile_size
+        map_height = self.config.map_height * tile_size
+        left_width = map_width + 48
+        dashboard_width = max(500, round(left_width * 0.54))
+        screen_height = max(900, map_height + 230)
+        return left_width, screen_height, dashboard_width
+
+    def _display_tile_size(self) -> int:
+        """Keep the map readable while fitting the 65/35 desktop layout."""
+
+        return min(
+            self.config.tile_size,
+            max(22, 1024 // self.config.map_width),
+        )
+
+    def _advance_presentation(self, elapsed: float) -> None:
+        if self.tactical_decision is None or not self.playing:
+            return
+        self._presentation_elapsed = min(
+            self._PRESENTATION_DURATION,
+            self._presentation_elapsed + elapsed,
+        )
+
+    def _presentation_state(self) -> tuple[str, float]:
+        if self.tactical_decision is None:
+            return "execution", 1.0
+        elapsed = self._presentation_elapsed
+        for phase, duration in self._PRESENTATION_PHASES:
+            if elapsed < duration:
+                return phase, elapsed / duration
+            elapsed -= duration
+        return "execution", 1.0
