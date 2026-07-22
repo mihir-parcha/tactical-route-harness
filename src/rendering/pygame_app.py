@@ -12,6 +12,7 @@ from src.errors import RenderingError
 from src.generation import generate_scene
 from src.rendering.hud import HudRenderer
 from src.rendering.renderer import TacticalRenderer
+from src.prompting import PromptCompilationResult
 from src.simulation import SimulationEngine, build_replay_frames
 
 
@@ -25,11 +26,13 @@ class PygameReplayApp:
         *,
         playback_speed: float = 6.0,
         max_frames: int | None = None,
+        prompt_result: PromptCompilationResult | None = None,
     ) -> None:
         self.config = config
         self.agent_type = agent_type
         self.playback_speed = playback_speed
         self.max_frames = max_frames
+        self.prompt_result = prompt_result
         self.scene = generate_scene(config)
         self.result = self._run_selected_agent()
         self.frames = build_replay_frames(self.scene, self.result)
@@ -47,7 +50,8 @@ class PygameReplayApp:
                 pygame.font.init()
             map_width = self.config.map_width * self.config.tile_size
             map_height = self.config.map_height * self.config.tile_size
-            screen = pygame.display.set_mode((map_width + self.HUD_WIDTH, map_height))
+            screen_height = max(map_height, 680) if self.prompt_result else map_height
+            screen = pygame.display.set_mode((map_width + self.HUD_WIDTH, screen_height))
             pygame.display.set_caption("Tactical Route Harness")
         except pygame.error as exc:
             pygame.quit()
@@ -72,11 +76,13 @@ class PygameReplayApp:
                 renderer.draw(screen, self.scene, self.result, frame)
                 hud.draw(
                     screen,
-                    pygame.Rect(map_width, 0, self.HUD_WIDTH, map_height),
+                    pygame.Rect(map_width, 0, self.HUD_WIDTH, screen_height),
                     result=self.result,
                     frame=frame,
                     playing=self.playing,
                     help_visible=self.help_visible,
+                    config=self.config,
+                    prompt_result=self.prompt_result,
                 )
                 pygame.display.flip()
                 rendered_frames += 1
@@ -138,4 +144,3 @@ class PygameReplayApp:
         self.frame_index = 0
         self.playing = True
         self._playback_accumulator = 0.0
-

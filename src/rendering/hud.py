@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import pygame
 
+from src.config import SceneConfig
 from src.models.results import RunResult
+from src.prompting import PromptCompilationResult
 from src.simulation.replay import ReplayFrame
 
 
@@ -23,6 +25,8 @@ class HudRenderer:
         frame: ReplayFrame,
         playing: bool,
         help_visible: bool,
+        config: SceneConfig,
+        prompt_result: PromptCompilationResult | None,
     ) -> None:
         pygame.draw.rect(surface, (18, 22, 29), rect)
         pygame.draw.line(surface, (74, 84, 99), rect.topleft, rect.bottomleft, 2)
@@ -44,6 +48,27 @@ class HudRenderer:
         for text, color in lines:
             surface.blit(self.body_font.render(text, True, color), (x, y))
             y += 25
+
+        if prompt_result is not None:
+            y += 3
+            surface.blit(
+                self.small_font.render("Prompt scene", True, (167, 179, 195)),
+                (x, y),
+            )
+            y += 20
+            prompt_lines = (
+                f"Theme: {config.theme}",
+                f"Difficulty: {config.difficulty}",
+                f"Map: {config.map_size} ({config.map_width}x{config.map_height})",
+                f"Risk short/long: {config.short_route_risk:.2f} / {config.long_route_risk:.2f}",
+                f"Defaults used: {'yes' if prompt_result.used_defaults else 'no'}",
+            )
+            for text in prompt_lines:
+                surface.blit(
+                    self.small_font.render(text, True, (195, 204, 216)),
+                    (x, y),
+                )
+                y += 19
 
         y += 8
         surface.blit(self.body_font.render("Current event", True, (167, 179, 195)), (x, y))
@@ -96,4 +121,3 @@ class HudRenderer:
             surface.blit(self.small_font.render(line, True, (216, 222, 230)), (x, y))
             y += 20
         return y
-

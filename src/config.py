@@ -1,10 +1,22 @@
-"""Validated configuration for the deterministic Checkpoint 1 scene."""
+"""Validated configuration for deterministic tactical scenes."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 from src.errors import ConfigurationError
+
+SUPPORTED_THEMES = frozenset(
+    {
+        "warehouse",
+        "laboratory",
+        "bunker",
+        "office",
+        "training facility",
+        "research facility",
+    }
+)
+SUPPORTED_DIFFICULTIES = frozenset({"easy", "moderate", "difficult"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -13,6 +25,8 @@ class SceneConfig:
 
     seed: int = 42
     map_size: str = "medium"
+    theme: str = "training facility"
+    difficulty: str = "moderate"
     short_route_length: int = 4
     long_route_length: int = 8
     short_route_risk: float = 0.85
@@ -33,6 +47,12 @@ class SceneConfig:
             raise ConfigurationError(
                 "map_size must be one of: compact, medium, large"
             )
+        if self.theme not in SUPPORTED_THEMES:
+            supported = ", ".join(sorted(SUPPORTED_THEMES))
+            raise ConfigurationError(f"theme must be one of: {supported}")
+        if self.difficulty not in SUPPORTED_DIFFICULTIES:
+            supported = ", ".join(sorted(SUPPORTED_DIFFICULTIES))
+            raise ConfigurationError(f"difficulty must be one of: {supported}")
         if self.guard_count != 1:
             raise ConfigurationError("Checkpoint 1 supports exactly one guard")
         if not self.requires_keycard:
@@ -69,4 +89,3 @@ class SceneConfig:
             raise ConfigurationError("map_height must be between 15 and 29")
         if self.map_width % 2 == 0 or self.map_height % 2 == 0:
             raise ConfigurationError("map dimensions must be odd")
-

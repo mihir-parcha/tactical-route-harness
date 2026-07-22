@@ -1,4 +1,4 @@
-"""Checkpoint 1 command-line entry point for headless and graphical modes."""
+"""Command-line entry point for headless, graphical, and local prompt modes."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from src.config import SceneConfig
 from src.errors import TacticalRouteError
 from src.generation import generate_scene, validate_scene
 from src.models.results import RunResult
+from src.prompting import PromptCompilationResult, compile_scene_prompt
 from src.simulation import SimulationEngine
 
 
@@ -22,7 +23,23 @@ def build_parser() -> argparse.ArgumentParser:
             "agent that must collect a keycard before extraction."
         ),
     )
-    parser.add_argument("--seed", type=int, default=42, help="deterministic scene seed")
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help=(
+            "deterministic scene seed; overrides a seed in --prompt "
+            "(default without either: 42)"
+        ),
+    )
+    parser.add_argument(
+        "--prompt",
+        type=str,
+        help=(
+            "offline scene description, e.g. 'compact warehouse with a "
+            "dangerous shortcut'; unknown wording uses safe defaults"
+        ),
+    )
     parser.add_argument(
         "--agent",
         choices=("shortest", "risk"),
@@ -52,12 +69,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         format="%(levelname)s: %(message)s",
     )
     try:
-        config = SceneConfig(seed=args.seed)
+        prompt_result = (
+            compile_scene_prompt(args.prompt, seed_override=args.seed)
+            if args.prompt is not None
+            else None
+        )
+        config = (
+            prompt_result.selected_config
+            if prompt_result is not None
+            else SceneConfig(seed=args.seed if args.seed is not None else 42)
+        )
         if args.headless:
             scene = generate_scene(config)
             planner = _planner(args.agent)
             result = SimulationEngine(scene).run(planner)
-            _print_summary(result)
+            _print_summary(result, prompt_result)
             if args.debug:
                 report = validate_scene(scene)
                 logging.debug("validation=%s", report.summary())
@@ -71,6 +97,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.agent,
             playback_speed=args.playback_speed,
             max_frames=args.smoke_frames,
+            prompt_result=prompt_result,
         )
         app.run()
         return 0
@@ -90,7 +117,9 @@ def _planner(agent_type: str):
     raise ValueError(f"unsupported agent selection: {agent_type}")
 
 
-def _print_summary(result: RunResult) -> None:
+def _print_summary(
+    result: RunResult, prompt_result: PromptCompilationResult | None = None
+) -> None:
     print("Tactical Route Harness - Headless Result")
     print(f"  Scene: {result.scene_id}")
     print(f"  Seed: {result.seed}")
@@ -101,6 +130,19 @@ def _print_summary(result: RunResult) -> None:
     print(f"  Detected: {result.detected}")
     print(f"  Locked-door attempts: {result.locked_door_attempts}")
     print(f"  Reward: {result.total_reward}")
+    if prompt_result is not None:
+        config = prompt_result.selected_config
+        print("  Prompt configuration:")
+        print(f"    Theme: {prompt_result.theme}")
+        print(f"    Difficulty: {prompt_result.difficulty}")
+        print(f"    Map size: {config.map_size} ({config.map_width}x{config.map_height})")
+        print(
+            "    Route risk: "
+            f"short={config.short_route_risk:.2f}, long={config.long_route_risk:.2f}"
+        )
+        print(f"    Defaults used: {prompt_result.used_defaults}")
+        for warning in prompt_result.warnings:
+            print(f"    Warning: {warning}")
     if result.failure_reason:
         print(f"  Failure: {result.failure_reason}")
 
@@ -110,4 +152,3 @@ def _positive_float(value: str) -> float:
     if parsed <= 0:
         raise argparse.ArgumentTypeError("must be positive")
     return parsed
-

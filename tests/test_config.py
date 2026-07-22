@@ -28,3 +28,9 @@ def test_checkpoint_requires_exactly_one_guard_and_keycard() -> None:
     with pytest.raises(ConfigurationError, match="requires a keycard"):
         SceneConfig(requires_keycard=False)
 
+
+def test_theme_and_difficulty_labels_are_validated() -> None:
+    with pytest.raises(ConfigurationError, match="theme must be one of"):
+        SceneConfig(theme="spaceship")
+    with pytest.raises(ConfigurationError, match="difficulty must be one of"):
+        SceneConfig(difficulty="impossible")

@@ -2,7 +2,7 @@
 
 Tactical Route Harness is a deterministic environment-generation and agent-evaluation harness. It builds a small tactical map with an explicit route-risk tradeoff, validates the map in code, runs an agent headlessly, and replays the completed trajectory in Pygame.
 
-Checkpoint 1 is complete. Natural-language prompting, a local tactical agent, and batch evaluation are intentionally not part of this checkpoint.
+Checkpoint 2A is complete. A deterministic local parser converts bounded prompt concepts into `SceneConfig`; no network or API key is needed. The later tactical reasoning agent and batch evaluation are intentionally not implemented yet.
 
 ## What the scene guarantees
 
@@ -19,7 +19,9 @@ The generator starts with an explicit semantic graph rather than placing random 
 ## Architecture
 
 ```text
-SceneConfig
+Local prompt (optional)
+    -> PromptCompilationResult
+    -> validated SceneConfig
     -> semantic two-branch graph
     -> prefab tile composition
     -> ValidationReport
@@ -32,6 +34,7 @@ SceneConfig
 Important modules:
 
 - `src/config.py`: bounded, typed scene inputs.
+- `src/prompting/`: offline keyword parsing, defaults, warnings, and seed precedence.
 - `src/generation/`: semantic graph, prefabs, composition, retry loop, and validation.
 - `src/perception/vision.py`: discrete forward cone with Bresenham wall occlusion.
 - `src/planning/`: deterministic four-direction A* and risk costs.
@@ -70,6 +73,7 @@ Open the graphical replay:
 python main.py
 python main.py --seed 42 --agent shortest
 python main.py --seed 42 --agent risk
+python main.py --prompt "Generate a compact warehouse with a dangerous shortcut" --seed 42
 ```
 
 Run without a display:
@@ -77,6 +81,8 @@ Run without a display:
 ```powershell
 python main.py --headless --agent shortest --seed 42
 python main.py --headless --agent risk --seed 42
+python main.py --headless --prompt "Create a difficult bunker with a heavily guarded shortcut" --seed 7
+python main.py --headless --prompt "Create a medium laboratory with seed 18"
 python main.py --help
 ```
 
@@ -100,14 +106,14 @@ Headless mode prints the objective outcome, steps, keycard/detection state, lock
 python -m pytest -q
 ```
 
-The suite is headless and covers configuration validation, deterministic generation, route structure, keycard reachability, guard cone direction and wall blocking, A*, locked doors, both agent behaviors, simulation failures, reward/JSON output, replay state, and 25 generated seeds.
+The suite is headless and covers prompt compilation and fallback behavior, configuration validation, deterministic generation, route structure, keycard reachability, guard cone direction and wall blocking, A*, locked doors, both agent behaviors, simulation failures, reward/JSON output, replay state, and 25 generated seeds.
 
 ## Limitations
 
-- Checkpoint 1 uses one controlled scene layout family with seeded branch orientation and guard placement variation.
+- Prompt interpretation is intentionally keyword-based; unrecognized language uses documented safe defaults.
+- Variation remains controlled through bounded sizes, route lengths, risks, vision ranges, theme orientation, and seeded guard placement rather than free-form dungeon generation.
 - There is one static guard; there is no combat, patrol AI, sound, physics, or probabilistic stealth.
-- The scene configuration is currently constructed locally. Prompt parsing begins only after Checkpoint 1 approval.
-- Batch comparison output and optional external model providers are not implemented yet.
+- A tactical reasoning agent, batch comparison output, and optional external model providers are not implemented yet.
 
 ## Two-minute demo
 
@@ -116,4 +122,3 @@ The suite is headless and covers configuration validation, deterministic generat
 3. Run `python main.py --seed 42 --agent risk` and point out the two branches, keycard, locked door, guard cone, planned path, and HUD.
 4. Press `Tab` to replay the shortest baseline, then `R` to show deterministic seeded variation.
 5. Run `python -m pytest -q` to show the reliability gate.
-

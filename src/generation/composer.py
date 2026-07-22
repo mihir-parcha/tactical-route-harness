@@ -30,7 +30,7 @@ def compose_scene(
     extraction = (width - 3, middle_y)
     locked_door = (width - 4, middle_y)
 
-    long_side = rng.choice((-1, 1))
+    long_side, guard_offset = _layout_choices(config, rng)
     long_y = 2 if long_side < 0 else height - 3
     long_route = join_paths(
         orthogonal_line(fork, (fork[0], long_y)),
@@ -39,7 +39,7 @@ def compose_scene(
     )
     short_route = orthogonal_line(fork, merge)
 
-    guard_x = width // 2 + rng.choice((-2, 0, 2))
+    guard_x = width // 2 + guard_offset
     guard_position = (guard_x, middle_y - (2 * long_side))
     guard_facing = Direction.SOUTH if long_side > 0 else Direction.NORTH
     guard = Guard(guard_position, guard_facing, config.vision_range)
@@ -97,6 +97,18 @@ def compose_scene(
     )
 
 
+def _layout_choices(config: SceneConfig, rng: random.Random) -> tuple[int, int]:
+    """Select a bounded theme layout while preserving the Checkpoint 1 default."""
+
+    if config.theme in {"laboratory", "research facility"}:
+        return -1, rng.choice((0, 2))
+    if config.theme in {"warehouse", "bunker"}:
+        return 1, rng.choice((-2, 0))
+    if config.theme == "office":
+        return rng.choice((-1, 1)), rng.choice((0, 2))
+    return rng.choice((-1, 1)), rng.choice((-2, 0, 2))
+
+
 def _place_semantic_nodes(
     graph: SemanticGraph,
     spawn: Point,
@@ -132,4 +144,3 @@ def _sample_internal(path: tuple[Point, ...], count: int) -> tuple[Point, ...]:
         raise ValueError("tile branch is too short to represent its semantic nodes")
     indices = [((index + 1) * len(path)) // (count + 1) for index in range(count)]
     return tuple(path[min(index, len(path) - 1)] for index in indices)
-
