@@ -1,4 +1,4 @@
-"""Command-line entry point for headless, graphical, and local prompt modes."""
+"""Command-line entry point for single-scene and batch evaluation modes."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--agent",
         choices=("shortest", "risk", "tactical"),
-        default="risk",
+        default=None,
         help=(
             "route planner: raw distance, risk-weighted A*, or explicit "
             "two-route tactical scoring (default: risk)"
@@ -52,6 +52,34 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--headless", action="store_true", help="run once without opening Pygame"
+    )
+    parser.add_argument(
+        "--batch",
+        action="store_true",
+        help="evaluate multiple seeds and agents headlessly",
+    )
+    parser.add_argument(
+        "--seeds",
+        type=_positive_int,
+        default=None,
+        metavar="N",
+        help="batch seeds 0 through N-1 (default: 25)",
+    )
+    parser.add_argument(
+        "--agents",
+        nargs="+",
+        choices=("shortest", "risk", "tactical"),
+        help="agents included in batch mode (default: all three)",
+    )
+    parser.add_argument(
+        "--prompt-set",
+        choices=("standard",),
+        help="named prompt suite for batch mode; cannot be combined with --prompt",
+    )
+    parser.add_argument(
+        "--output",
+        metavar="PATH",
+        help="batch output prefix; writes PATH.csv and PATH.json",
     )
     parser.add_argument(
         "--playback-speed",
@@ -72,7 +100,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         level=logging.DEBUG if args.debug else logging.WARNING,
         format="%(levelname)s: %(message)s",
     )
+    if args.prompt is not None and args.prompt_set is not None:
+        parser.error("--prompt and --prompt-set cannot be used together")
+    if args.batch and args.seed is not None:
+        parser.error("--seed cannot be used with --batch; use --seeds")
+    if args.batch and args.agent is not None:
+        parser.error("--agent cannot be used with --batch; use --agents")
+    if not args.batch and (
+        args.seeds is not None
+        or args.agents is not None
+        or args.prompt_set is not None
+        or args.output is not None
+    ):
+        parser.error("--seeds, --agents, --prompt-set, and --output require --batch")
     try:
+        if args.batch:
+            return _run_batch(args)
+        agent_name = args.agent or "risk"
         prompt_result = (
             compile_scene_prompt(args.prompt, seed_override=args.seed)
             if args.prompt is not None
@@ -85,7 +129,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         if args.headless:
             scene = generate_scene(config)
-            planner = _planner(args.agent)
+            planner = _planner(agent_name)
             result = SimulationEngine(scene).run(planner)
             tactical_decision = (
                 planner.last_decision if isinstance(planner, TacticalAgent) else None
@@ -101,19 +145,58 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         app = PygameReplayApp(
             config,
-            args.agent,
+            agent_name,
             playback_speed=args.playback_speed,
             max_frames=args.smoke_frames,
             prompt_result=prompt_result,
         )
         app.run()
         return 0
-    except TacticalRouteError as exc:
+    except (TacticalRouteError, OSError) as exc:
         if args.debug:
             logging.exception("Tactical Route Harness failed")
         else:
             print(f"Error: {exc}")
         return 2
+
+
+def _run_batch(args: argparse.Namespace) -> int:
+    """Run the deterministic batch harness without importing Pygame."""
+
+    from src.evaluation import (
+        SUPPORTED_EVALUATION_AGENTS,
+        evaluate_batch,
+        export_batch,
+        format_batch_summary,
+        prompt_set,
+    )
+
+    prompts: tuple[str | None, ...]
+    if args.prompt_set is not None:
+        prompts = prompt_set(args.prompt_set)
+    elif args.prompt is not None:
+        prompts = (args.prompt,)
+    else:
+        prompts = (None,)
+    result = evaluate_batch(
+        tuple(range(args.seeds if args.seeds is not None else 25)),
+        tuple(args.agents or SUPPORTED_EVALUATION_AGENTS),
+        prompts,
+    )
+    print(format_batch_summary(result))
+    for run in result.runs:
+        if run.error is not None:
+            prompt_label = run.prompt if run.prompt is not None else "<default>"
+            print(
+                "Failure: "
+                f"seed={run.seed} agent={run.agent_name} prompt={prompt_label!r} "
+                f"{run.error_type}: {run.error}"
+            )
+    if args.output is not None:
+        csv_path, json_path = export_batch(result, args.output)
+        print(f"CSV: {csv_path}")
+        print(f"JSON: {json_path}")
+    return 0 if result.failed_execution_count == 0 else 1
 
 
 def _planner(agent_type: str):
@@ -183,6 +266,13 @@ def _print_summary(
 
 def _positive_float(value: str) -> float:
     parsed = float(value)
+    if parsed <= 0:
+        raise argparse.ArgumentTypeError("must be positive")
+    return parsed
+
+
+def _positive_int(value: str) -> int:
+    parsed = int(value)
     if parsed <= 0:
         raise argparse.ArgumentTypeError("must be positive")
     return parsed
